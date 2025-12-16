@@ -1,0 +1,7 @@
+{
+  "name": "DrugWIZ",
+  "description": "An AI-powered clinical assistant for Zimbabwean healthcare professionals, providing EDLIZ-based prescription guidance and pharmacology education.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
