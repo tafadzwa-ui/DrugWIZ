@@ -86,11 +86,13 @@ export const getPrescriptionAdvice = async (patient: PatientData): Promise<strin
 
   try {
     const response: GenerateContentResponse = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3-pro-preview', // Pro model for complex clinical reasoning
       contents: prompt,
       config: {
         systemInstruction: EDLIZ_SYSTEM_INSTRUCTION,
-        temperature: 0.2, // Low temperature for high accuracy/consistency
+        // Thinking budget for deep clinical reasoning
+        thinkingConfig: { thinkingBudget: 32768 }, 
+        temperature: 0.2, 
       },
     });
 
@@ -101,14 +103,21 @@ export const getPrescriptionAdvice = async (patient: PatientData): Promise<strin
   }
 };
 
-export const getTutorResponse = async (history: ChatMessage[], newMessage: string): Promise<string> => {
+export const getTutorResponse = async (history: ChatMessage[], newMessage: string, useFastModel: boolean = false): Promise<string> => {
   try {
+    const modelName = useFastModel ? 'gemini-flash-lite-latest' : 'gemini-3-pro-preview';
+    const config: any = {
+      systemInstruction: TUTOR_SYSTEM_INSTRUCTION,
+    };
+
+    // Add thinking only for the Pro model
+    if (!useFastModel) {
+      config.thinkingConfig = { thinkingBudget: 32768 };
+    }
+
     const chatSession = ai.chats.create({
-      model: 'gemini-2.5-flash',
-      config: {
-        systemInstruction: TUTOR_SYSTEM_INSTRUCTION,
-        temperature: 0.7,
-      }
+      model: modelName,
+      config: config
     });
 
     // Simple stateless approach with history injection for context:
@@ -155,10 +164,11 @@ export const calculateDrugDose = async (weight: string, age: string, drug: strin
 
   try {
     const response: GenerateContentResponse = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3-pro-preview',
       contents: prompt,
       config: {
-        temperature: 0.1, // Very low temp for math precision
+        thinkingConfig: { thinkingBudget: 32768 }, // High precision for math
+        temperature: 0.1,
       },
     });
     return response.text || "Calculation failed.";
@@ -245,7 +255,7 @@ export const getWizFeedUpdates = async (): Promise<NewsItem[]> => {
   
   try {
      const response: GenerateContentResponse = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-flash-lite-latest', // Fast response model for news
       contents: prompt,
       config: {
         tools: [{googleSearch: {}}], // Enable Search Grounding

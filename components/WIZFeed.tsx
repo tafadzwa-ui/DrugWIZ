@@ -145,7 +145,7 @@ export const WIZFeed: React.FC = () => {
     }
   };
 
-  const HeroCard = ({ item }: { item: NewsItem }) => (
+  const HeroCard: React.FC<{ item: NewsItem }> = ({ item }) => (
     <div className="mb-6 relative group">
       <div className="absolute inset-0 bg-gradient-to-r from-red-500 to-orange-500 rounded-2xl blur opacity-20 dark:opacity-30"></div>
       <div className="relative bg-white dark:bg-slate-800 rounded-2xl border border-red-100 dark:border-red-900 overflow-hidden shadow-lg hover:shadow-xl transition-all">
@@ -197,7 +197,7 @@ export const WIZFeed: React.FC = () => {
     </div>
   );
 
-  const StandardCard = ({ item }: { item: NewsItem }) => (
+  const StandardCard: React.FC<{ item: NewsItem }> = ({ item }) => (
      <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm hover:shadow-md transition-all flex flex-col h-full group">
         <div className="p-5 flex-1">
             <div className="flex justify-between items-start mb-3">

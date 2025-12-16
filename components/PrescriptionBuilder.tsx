@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Printer, Share2, Mail, Building2, User, MapPin, FileSignature, Copy, FileText, PenTool, Eraser, ArrowDownToLine, Scale, Calendar } from 'lucide-react';
+import { 
+  X, Printer, Building2, User, FileSignature, 
+  FileText, PenTool, Eraser, ArrowDownToLine, 
+  Calendar, LayoutTemplate, RotateCcw, Upload, Zap
+} from 'lucide-react';
 import { PatientData, Gender } from '../types';
 
 interface PrescriptionBuilderProps {
@@ -10,6 +14,24 @@ interface PrescriptionBuilderProps {
   isStandalone?: boolean;
 }
 
+const SIG_CODES = [
+  { label: 'PO', value: 'PO' },
+  { label: 'OD', value: 'OD' },
+  { label: 'BD', value: 'BD' },
+  { label: 'TDS', value: 'TDS' },
+  { label: 'QID', value: 'QID' },
+  { label: 'Stat', value: 'Stat' },
+  { label: 'PRN', value: 'PRN' },
+  { label: 'NOCTE', value: 'NOCTE' },
+  { label: 'Mane', value: 'Mane' },
+  { label: 'IV', value: 'IV' },
+  { label: 'IM', value: 'IM' },
+  { label: 'x3/7', value: 'x 3/7' },
+  { label: 'x5/7', value: 'x 5/7' },
+  { label: 'x7/7', value: 'x 7/7' },
+  { label: 'x1/52', value: 'x 1/52' },
+];
+
 export const PrescriptionBuilder: React.FC<PrescriptionBuilderProps> = ({
   isOpen = false,
   onClose,
@@ -17,24 +39,28 @@ export const PrescriptionBuilder: React.FC<PrescriptionBuilderProps> = ({
   adviceContent,
   isStandalone = false
 }) => {
+  // --- State ---
   const [docName, setDocName] = useState('');
   const [hospitalName, setHospitalName] = useState('');
   const [patientName, setPatientName] = useState('');
   const [patientAddress, setPatientAddress] = useState('');
+  const [rxDate, setRxDate] = useState(new Date().toISOString().split('T')[0]);
   
-  // New State for standalone editing
   const [age, setAge] = useState('');
   const [weight, setWeight] = useState('');
   const [gender, setGender] = useState<Gender>(Gender.MALE);
 
   const [prescriptionBody, setPrescriptionBody] = useState('');
+  const [template, setTemplate] = useState<'modern' | 'classic' | 'minimal'>('modern');
+  const [sigMode, setSigMode] = useState<'draw' | 'upload'>('draw');
   
-  // Signature State
+  // Signature
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rxInputRef = useRef<HTMLTextAreaElement>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [signatureImg, setSignatureImg] = useState<string>('');
 
-  // Initialize from props or local storage
+  // --- Initialization ---
   useEffect(() => {
     if (isOpen || isStandalone) {
       const savedDoc = localStorage.getItem('drugwiz-doc-name');
@@ -42,33 +68,70 @@ export const PrescriptionBuilder: React.FC<PrescriptionBuilderProps> = ({
       if (savedDoc) setDocName(savedDoc);
       if (savedHosp) setHospitalName(savedHosp);
       
-      // Init patient details from props if available
       if (patientData) {
         setAge(patientData.age || '');
         setWeight(patientData.weight || '');
         setGender(patientData.gender || Gender.MALE);
+        setPatientName(localStorage.getItem('temp-patient-name') || ''); // Optional retrieval
       }
 
-      // Init canvas context
-      setTimeout(() => {
-          const canvas = canvasRef.current;
-          if (canvas) {
-              const ctx = canvas.getContext('2d');
-              if (ctx) {
-                  // High-res config
-                  ctx.lineWidth = 4; // Thicker line for 1200px width
-                  ctx.lineCap = 'round';
-                  ctx.lineJoin = 'round'; // Smooth corners
-                  ctx.strokeStyle = '#000000';
-              }
-          }
-      }, 100);
+      if (sigMode === 'draw') {
+        setTimeout(initCanvas, 100);
+      }
     }
-  }, [isOpen, isStandalone, patientData]);
+  }, [isOpen, isStandalone, patientData, sigMode]);
+
+  const initCanvas = () => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+              ctx.lineWidth = 3; 
+              ctx.lineCap = 'round';
+              ctx.lineJoin = 'round';
+              ctx.strokeStyle = '#000000';
+          }
+      }
+  };
 
   const saveDocDefaults = () => {
     localStorage.setItem('drugwiz-doc-name', docName);
     localStorage.setItem('drugwiz-hosp-name', hospitalName);
+  };
+
+  // --- Helpers ---
+  const insertSigCode = (code: string) => {
+    const input = rxInputRef.current;
+    if (input) {
+      const start = input.selectionStart;
+      const end = input.selectionEnd;
+      const text = input.value;
+      const before = text.substring(0, start);
+      const after = text.substring(end, text.length);
+      const prefix = (before.length > 0 && !before.endsWith(' ')) ? ' ' : '';
+      
+      const newText = before + prefix + code + " " + after;
+      setPrescriptionBody(newText);
+      
+      setTimeout(() => {
+        input.selectionStart = input.selectionEnd = start + prefix.length + code.length + 1;
+        input.focus();
+      }, 0);
+    } else {
+      setPrescriptionBody(prev => prev + (prev ? ' ' : '') + code);
+    }
+  };
+
+  const clearForm = () => {
+     if(confirm("Clear all patient fields?")) {
+         setPatientName('');
+         setPatientAddress('');
+         setAge('');
+         setWeight('');
+         setPrescriptionBody('');
+         setSignatureImg('');
+         if (sigMode === 'draw') initCanvas();
+     }
   };
 
   // --- Signature Logic ---
@@ -76,8 +139,6 @@ export const PrescriptionBuilder: React.FC<PrescriptionBuilderProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    
-    // Scale for canvas resolution vs css size
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
 
@@ -108,7 +169,7 @@ export const PrescriptionBuilder: React.FC<PrescriptionBuilderProps> = ({
 
   const draw = (e: React.MouseEvent | React.TouchEvent) => {
     if (!isDrawing) return;
-    e.preventDefault(); // Prevent scrolling on touch
+    if ('touches' in e) e.preventDefault(); 
     const pos = getPos(e);
     const ctx = canvasRef.current?.getContext('2d');
     if (ctx) {
@@ -135,539 +196,456 @@ export const PrescriptionBuilder: React.FC<PrescriptionBuilderProps> = ({
     }
   };
 
-  if (!isOpen && !isStandalone) return null;
+  const handleSigUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (file) {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+              setSignatureImg(ev.target?.result as string);
+          };
+          reader.readAsDataURL(file);
+      }
+  };
 
+  // --- Print Generation ---
   const handlePrint = () => {
     saveDocDefaults();
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
-      alert("Please allow popups to print the prescription.");
+      alert("Please allow popups to print.");
       return;
     }
+    
+    // CSS for Templates
+    const classicCSS = `
+        .header { text-align: center; border-bottom: 3px double #000; padding-bottom: 20px; margin-bottom: 30px; }
+        .header h1 { font-family: serif; font-size: 28px; margin: 0; text-transform: uppercase; letter-spacing: 1px; }
+        .patient-info { padding: 10px 0; margin-bottom: 20px; display: flex; justify-content: space-between; border-bottom: 1px solid #eee; }
+        .rx-symbol { font-family: serif; font-style: italic; font-size: 60px; margin-bottom: 10px; }
+        .footer { border-top: 1px solid #000; margin-top: auto; padding-top: 20px; }
+    `;
+    
+    const modernCSS = `
+        .header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #2563eb; padding-bottom: 20px; margin-bottom: 30px; }
+        .header h1 { color: #1e3a8a; font-size: 24px; font-weight: 800; margin: 0; line-height: 1.2; }
+        .patient-info { padding: 10px 0; margin-bottom: 30px; display: grid; grid-template-columns: 2fr 1fr; gap: 40px; }
+        .rx-symbol { color: #2563eb; font-weight: 900; font-size: 48px; margin-bottom: 20px; line-height: 1; }
+        .footer { display: flex; justify-content: space-between; align-items: flex-end; margin-top: auto; border-top: 1px solid #e2e8f0; padding-top: 25px; }
+    `;
+
+    const minimalistCSS = `
+        .header { margin-bottom: 40px; }
+        .header h1 { font-weight: 600; font-size: 20px; margin: 0; }
+        .patient-info { margin-bottom: 40px; border-bottom: 1px solid #e2e8f0; padding-bottom: 20px; }
+        .rx-symbol { font-size: 30px; font-weight: bold; margin-bottom: 20px; }
+        .footer { margin-top: auto; padding-top: 40px; }
+    `;
+
+    const selectedCSS = template === 'classic' ? classicCSS : template === 'minimal' ? minimalistCSS : modernCSS;
 
     const html = `
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Prescription - ${patientName || 'Patient'}</title>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+        <title>Prescription - ${patientName}</title>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
         <style>
           @page { margin: 0; size: A4; }
-          body { 
-            font-family: 'Inter', system-ui, -apple-system, sans-serif;
-            color: #1e293b;
-            background: #fff;
-            margin: 0;
-            padding: 0;
-            -webkit-print-color-adjust: exact;
-          }
-          .page-container {
-            max-width: 21cm;
-            min-height: 29.7cm;
-            margin: 0 auto;
-            padding: 2.5cm;
-            position: relative;
-            box-sizing: border-box;
-            display: flex;
-            flex-direction: column;
-          }
-          
-          /* Header Design */
-          .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            margin-bottom: 3rem;
-            padding-bottom: 1.5rem;
-            border-bottom: 2px solid #e2e8f0;
-          }
-          .brand-col h1 {
-            font-size: 24px;
-            font-weight: 800;
-            color: #0f172a;
-            margin: 0;
-            text-transform: uppercase;
-            letter-spacing: -0.02em;
-            line-height: 1.2;
-          }
-          .brand-col p {
-            font-size: 11px;
-            font-weight: 600;
-            color: #64748b;
-            text-transform: uppercase;
-            letter-spacing: 0.1em;
-            margin-top: 6px;
-          }
-          .doc-col {
-            text-align: right;
-          }
-          .doc-name {
-            font-size: 15px;
-            font-weight: 700;
-            color: #0f172a;
-          }
-          .doc-role {
-            font-size: 11px;
-            color: #64748b;
-            margin-top: 2px;
-          }
-
-          /* Patient Card Modern */
-          .patient-card {
-            background-color: #f8fafc;
-            border-radius: 12px;
-            border: 1px solid #f1f5f9;
-            padding: 1.5rem;
-            display: grid;
-            grid-template-columns: 2fr 1fr;
-            gap: 2rem;
-            margin-bottom: 3rem;
-          }
-          .info-group {
-            margin-bottom: 0.5rem;
-          }
-          .info-group:last-child { margin-bottom: 0; }
-          .label {
-            display: block;
-            font-size: 10px;
-            font-weight: 700;
-            text-transform: uppercase;
-            color: #94a3b8;
-            letter-spacing: 0.05em;
-            margin-bottom: 2px;
-          }
-          .value {
-            font-size: 15px;
-            font-weight: 600;
-            color: #334155;
-          }
-          .value-secondary {
-             font-size: 13px;
-             color: #475569;
-          }
-
-          /* Rx Body */
-          .rx-body {
-            flex: 1;
-            position: relative;
-          }
-          .rx-symbol {
-            font-family: serif;
-            font-size: 48px;
-            font-weight: 700;
-            color: #2563eb; /* Blue 600 */
-            margin-bottom: 1rem;
-            line-height: 1;
-          }
-          .rx-content {
-            font-size: 14px;
-            line-height: 2;
-            white-space: pre-wrap;
-            color: #1e293b;
-            padding-left: 4px;
-          }
-
-          /* Footer */
-          .footer {
-            margin-top: auto;
-            padding-top: 2rem;
-            border-top: 1px solid #e2e8f0;
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-end;
-          }
-          .disclaimer {
-            font-size: 9px;
-            color: #94a3b8;
-            max-width: 60%;
-            line-height: 1.4;
-          }
-          .signature-area {
-            text-align: center;
-          }
-          .signature-img {
-            height: 50px;
-            display: block;
-            margin: 0 auto 4px auto;
-          }
-          .sign-line {
-            width: 180px;
-            height: 1px;
-            background: #cbd5e1;
-            margin-bottom: 4px;
-          }
-          .sign-label {
-            font-size: 10px;
-            font-weight: 600;
-            color: #64748b;
-            text-transform: uppercase;
-          }
-
-          @media print {
-            body { padding: 0; }
-            .page-container {
-               width: 100%;
-               max-width: none;
-               padding: 2cm;
-            }
-          }
+          body { font-family: 'Inter', sans-serif; padding: 0; margin: 0; color: #1e293b; }
+          .page { width: 21cm; min-height: 29.7cm; padding: 2.5cm; margin: 0 auto; box-sizing: border-box; display: flex; flex-direction: column; }
+          .label { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; display: block; margin-bottom: 4px; }
+          .val { font-size: 14px; font-weight: 600; }
+          .rx-body { white-space: pre-wrap; line-height: 1.8; font-size: 15px; flex: 1; font-family: 'Inter', sans-serif; }
+          .sig-img { height: 50px; display: block; }
+          ${selectedCSS}
+          @media print { .page { width: 100%; padding: 2cm; } }
         </style>
       </head>
       <body>
-        <div class="page-container">
-          <header class="header">
-            <div class="brand-col">
-              <h1>${hospitalName || 'Medical Facility'}</h1>
-              <p>Official Prescription</p>
-            </div>
-            <div class="doc-col">
-              <div class="doc-name">Dr. ${docName || '________________'}</div>
-              <div class="doc-role">Attending Physician</div>
-              <div class="doc-role" style="font-size:10px; margin-top:1px">${new Date().toLocaleDateString()}</div>
-            </div>
-          </header>
+        <div class="page">
+           <div class="header">
+              <div>
+                 <h1>${hospitalName || 'MEDICAL FACILITY'}</h1>
+                 <div style="font-size:11px; margin-top:4px;">OFFICIAL PRESCRIPTION</div>
+              </div>
+              <div style="text-align: right">
+                 <div class="val">Dr. ${docName || '________________'}</div>
+                 <div class="label">Attending Physician</div>
+              </div>
+           </div>
 
-          <section class="patient-card">
-            <div>
-               <div class="info-group">
+           <div class="patient-info">
+              <div>
                  <span class="label">Patient Name</span>
-                 <div class="value">${patientName || '_________________________'}</div>
-               </div>
-               <div class="info-group">
-                 <span class="label">Address</span>
-                 <div class="value-secondary">${patientAddress || '_________________________'}</div>
-               </div>
-            </div>
-            <div style="text-align:right">
-               <div class="info-group">
-                 <span class="label">Age / Gender</span>
-                 <div class="value">${age || '__'} Years / ${gender}</div>
-               </div>
-               <div class="info-group">
-                 <span class="label">Weight</span>
-                 <div class="value">${weight || '__'} kg</div>
-               </div>
-            </div>
-          </section>
+                 <div class="val" style="font-size:16px">${patientName || '__________________________'}</div>
+                 <div style="margin-top:10px">
+                    <span class="label">Address</span>
+                    <div class="val">${patientAddress || '__________________________'}</div>
+                 </div>
+              </div>
+              <div style="text-align:right">
+                 <div>
+                    <span class="label">Date</span>
+                    <div class="val">${rxDate}</div>
+                 </div>
+                 <div style="margin-top:10px">
+                    <span class="label">Age / Gender / Wt</span>
+                    <div class="val">${age || '_'}y / ${gender} / ${weight || '_'}kg</div>
+                 </div>
+              </div>
+           </div>
 
-          <main class="rx-body">
-            <div class="rx-symbol">Rx</div>
-            <div class="rx-content">${prescriptionBody || '(No drugs listed)'}</div>
-          </main>
+           <div class="rx-symbol">Rx</div>
+           <div class="rx-body">${prescriptionBody || '(No items)'}</div>
 
-          <footer class="footer">
-            <div class="disclaimer">
-              <strong>DrugWIZ Generated.</strong><br>
-              This prescription is valid only with a doctor's signature. 
-              Please dispense as written.
-            </div>
-            <div class="signature-area">
-               ${signatureImg ? `<img src="${signatureImg}" class="signature-img" />` : '<div style="height:50px"></div>'}
-               <div class="sign-line"></div>
-               <div class="sign-label">Doctor's Signature</div>
-            </div>
-          </footer>
+           <div class="footer">
+              <div style="font-size: 9px; color: #94a3b8; font-family: sans-serif;">
+                 <div style="margin-bottom: 4px;">This document is valid only with a verified signature.</div>
+                 <div style="display: flex; align-items: center; gap: 6px; opacity: 0.8;">
+                    <span style="height: 6px; width: 6px; background: #2563eb; border-radius: 50%;"></span>
+                    <span style="font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #64748b;">POWERED BY DRUGWIZ AI</span>
+                 </div>
+              </div>
+              <div style="text-align: center; min-width: 200px;">
+                 ${signatureImg ? `<img src="${signatureImg}" class="sig-img" style="margin: 0 auto;" />` : '<div style="height:50px"></div>'}
+                 <div style="border-top: 1px solid #cbd5e1; margin-top: 5px; padding-top: 5px;">
+                    <span class="label">Doctor's Signature</span>
+                 </div>
+              </div>
+           </div>
         </div>
-        <script>
-          window.onload = function() { window.print(); }
-        </script>
+        <script>window.onload = () => window.print();</script>
       </body>
       </html>
     `;
-    
     printWindow.document.write(html);
     printWindow.document.close();
   };
 
-  const generateShareText = () => {
-    return `*PRESCRIPTION*\n\n` +
-      `*Facility:* ${hospitalName || 'Medical Facility'}\n` +
-      `*Dr:* ${docName}\n` +
-      `*Date:* ${new Date().toLocaleDateString()}\n\n` +
-      `*Patient:* ${patientName} (${age}y/${gender})\n` +
-      `*Address:* ${patientAddress || 'N/A'}\n\n` +
-      `*Rx:*\n${prescriptionBody}\n\n` +
-      `_Generated by DrugWIZ_`;
-  };
-
-  const handleShareWhatsApp = () => {
-    saveDocDefaults();
-    const text = encodeURIComponent(generateShareText());
-    window.open(`https://wa.me/?text=${text}`, '_blank');
-  };
-
-  const handleShareEmail = () => {
-    saveDocDefaults();
-    const subject = encodeURIComponent(`Prescription: ${patientName} - ${new Date().toLocaleDateString()}`);
-    const body = encodeURIComponent(generateShareText());
-    window.location.href = `mailto:?subject=${subject}&body=${body}`;
-  };
-
   const copyAdvice = () => {
     if (adviceContent) {
-        // Remove markdown bolding (**) but keep the text
-        let cleanText = adviceContent.replace(/\*\*(.*?)\*\*/g, '$1');
-        
-        // Remove headers (###)
-        cleanText = cleanText.replace(/#{1,6}\s?/g, '');
-        
-        setPrescriptionBody(prev => {
-            const separator = prev ? '\n\n' : '';
-            return prev + separator + cleanText;
-        });
+        let cleanText = adviceContent.replace(/\*\*(.*?)\*\*/g, '$1').replace(/#{1,6}\s?/g, '');
+        setPrescriptionBody(prev => (prev ? prev + '\n\n' : '') + cleanText);
     }
   };
 
-  // Determine styles based on Standalone (Page) vs Modal mode
-  const containerClasses = isStandalone 
-    ? "relative w-full h-[calc(100vh-140px)] animate-fade-in" 
-    : "fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in";
+  if (!isOpen && !isStandalone) return null;
+
+  // --- Styles ---
+  // The 'smart' input style: soft background, no border, nice focus ring
+  const smartInputClass = "w-full px-3 py-2.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900/50 dark:hover:bg-slate-800 border-0 rounded-lg text-sm transition-all focus:ring-2 focus:ring-brand-navy/10 focus:bg-white dark:focus:bg-slate-900 outline-none placeholder:text-slate-400 font-medium";
   
-  const innerClasses = isStandalone
-    ? "bg-white dark:bg-slate-800 rounded-xl shadow-lg w-full h-full flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700"
-    : "bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-5xl max-h-[95vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700";
+  // Render Classes
+  const containerClass = isStandalone 
+    ? "w-full h-[calc(100vh-140px)] bg-slate-50 dark:bg-slate-900 overflow-hidden flex flex-col md:flex-row gap-8 p-4 animate-fade-in"
+    : "fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in";
+  
+  const innerClass = isStandalone
+    ? "flex flex-col md:flex-row gap-8 w-full h-full"
+    : "bg-white dark:bg-slate-800 w-full max-w-6xl h-[90vh] rounded-2xl shadow-2xl flex flex-col md:flex-row overflow-hidden border border-slate-200 dark:border-slate-700";
 
   return (
-    <div className={containerClasses}>
-      <div className={innerClasses}>
+    <div className={containerClass}>
+      <div className={innerClass}>
         
-        {/* Header */}
-        <div className="p-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900">
-          <h2 className="text-lg font-bold text-brand-navy dark:text-blue-400 flex items-center gap-2">
-            <FileText size={20} />
-            {isStandalone ? 'Electronic Prescription Writer' : 'Prescription Builder'}
-          </h2>
-          {!isStandalone && (
-            <button 
-              onClick={onClose}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
-            >
-              <X size={24} />
-            </button>
-          )}
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-0 flex flex-col md:flex-row">
-          
-          {/* LEFT: Inputs */}
-          <div className="w-full md:w-5/12 p-6 space-y-5 border-b md:border-b-0 md:border-r border-slate-100 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 overflow-y-auto">
-            
-            <div className="space-y-4">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Facility & Doctor</h3>
-              <div className="relative">
-                <Building2 className="absolute left-3 top-2.5 text-slate-400" size={16} />
-                <input 
-                  value={hospitalName}
-                  onChange={e => setHospitalName(e.target.value)}
-                  placeholder="Hospital / Clinic Name"
-                  className="w-full pl-10 p-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-brand-navy bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-50 placeholder-slate-400 dark:placeholder-slate-300"
-                />
+        {/* --- LEFT PANEL: CONTROLS --- */}
+        {/* Removed 'border-r' and 'rounded-2xl' to open up the design */}
+        <div className={`w-full md:w-5/12 flex flex-col bg-white dark:bg-slate-800 ${isStandalone ? 'bg-transparent' : 'border-r border-slate-100 dark:border-slate-700'}`}>
+           
+           {/* Header */}
+           <div className="p-4 flex justify-between items-center">
+              <div>
+                  <h2 className="font-bold text-slate-800 dark:text-white flex items-center gap-2 text-lg">
+                    <Zap className="text-brand-navy dark:text-blue-500 fill-current" size={20} />
+                    Smart Rx Writer
+                  </h2>
               </div>
-              <div className="relative">
-                <FileSignature className="absolute left-3 top-2.5 text-slate-400" size={16} />
-                <input 
-                  value={docName}
-                  onChange={e => setDocName(e.target.value)}
-                  placeholder="Doctor's Name"
-                  className="w-full pl-10 p-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-brand-navy bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-50 placeholder-slate-400 dark:placeholder-slate-300"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-4">
-               <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Patient Details</h3>
-               <div className="relative">
-                <User className="absolute left-3 top-2.5 text-slate-400" size={16} />
-                <input 
-                  value={patientName}
-                  onChange={e => setPatientName(e.target.value)}
-                  placeholder="Patient Full Name"
-                  className="w-full pl-10 p-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-brand-navy bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-50 placeholder-slate-400 dark:placeholder-slate-300"
-                />
-              </div>
-              <div className="relative">
-                <MapPin className="absolute left-3 top-2.5 text-slate-400" size={16} />
-                <input 
-                  value={patientAddress}
-                  onChange={e => setPatientAddress(e.target.value)}
-                  placeholder="Patient Address"
-                  className="w-full pl-10 p-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-brand-navy bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-50 placeholder-slate-400 dark:placeholder-slate-300"
-                />
-              </div>
-              
-              {/* Extra Inputs for Standalone Mode or Manual Overrides */}
-              <div className="grid grid-cols-2 gap-2">
-                 <div className="relative">
-                   <Calendar className="absolute left-3 top-2.5 text-slate-400" size={16} />
-                   <input 
-                     value={age}
-                     onChange={e => setAge(e.target.value)}
-                     placeholder="Age (yrs)"
-                     type="number"
-                     className="w-full pl-9 p-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-brand-navy bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-50 placeholder-slate-400 dark:placeholder-slate-300"
-                   />
-                 </div>
-                 <div className="relative">
-                   <Scale className="absolute left-3 top-2.5 text-slate-400" size={16} />
-                   <input 
-                     value={weight}
-                     onChange={e => setWeight(e.target.value)}
-                     placeholder="Weight (kg)"
-                     type="number"
-                     className="w-full pl-9 p-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-brand-navy bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-50 placeholder-slate-400 dark:placeholder-slate-300"
-                   />
-                 </div>
-              </div>
-               <div>
-                  <select 
-                    value={gender}
-                    onChange={e => setGender(e.target.value as Gender)}
-                    className="w-full p-2 text-sm border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-brand-navy bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-50 dark:[color-scheme:dark]"
-                  >
-                    <option value={Gender.MALE}>Male</option>
-                    <option value={Gender.FEMALE}>Female</option>
-                  </select>
-               </div>
-            </div>
-
-            <div className="space-y-2">
-               <div className="flex justify-between items-end">
-                 <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Rx (Drugs)</h3>
-                 {adviceContent && (
-                   <button 
-                    onClick={copyAdvice} 
-                    className="text-xs flex items-center gap-1.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 px-2 py-1 rounded hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors border border-blue-200 dark:border-blue-800 font-medium"
-                   >
-                     <ArrowDownToLine size={12} /> 
-                     <span>Import AI Advice</span>
-                   </button>
-                 )}
-               </div>
-               <textarea 
-                  value={prescriptionBody}
-                  onChange={e => setPrescriptionBody(e.target.value)}
-                  placeholder="Type drug list here e.g.&#10;1. Amoxicillin 500mg PO TDS x 5/7&#10;2. Paracetamol 1g PO QID prn"
-                  className="w-full p-3 text-sm border border-slate-200 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-brand-navy bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-50 placeholder-slate-400 dark:placeholder-slate-300 min-h-[120px]"
-                />
-            </div>
-            
-            {/* Signature Canvas */}
-            <div className="space-y-2 pb-4">
-                <div className="flex justify-between items-end">
-                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                        <PenTool size={12} /> Doctor's Signature
-                    </h3>
-                    <button onClick={clearSignature} className="text-[10px] text-red-500 hover:text-red-700 flex items-center gap-1">
-                        <Eraser size={12}/> Clear
+              <div className="flex gap-2">
+                  <button onClick={clearForm} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-red-500 rounded-lg transition-colors" title="Reset Form">
+                     <RotateCcw size={18} />
+                  </button>
+                  {!isStandalone && (
+                    <button onClick={onClose} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 rounded-lg transition-colors">
+                      <X size={20} />
                     </button>
-                </div>
-                {/* 
-                   Canvas Container: 
-                   - Added dark:bg-slate-100 (very light grey) in dark mode to mimic paper.
-                   - This ensures black ink (#000000) is highly visible.
-                */}
-                <div className="border border-slate-200 dark:border-slate-500 rounded-lg bg-white dark:bg-slate-100 overflow-hidden shadow-inner touch-none">
-                    <canvas 
-                        ref={canvasRef}
-                        width={1200}
-                        height={400}
-                        className="w-full h-auto aspect-[3/1] cursor-crosshair touch-none block"
-                        onMouseDown={startDrawing}
-                        onMouseMove={draw}
-                        onMouseUp={stopDrawing}
-                        onMouseLeave={stopDrawing}
-                        onTouchStart={startDrawing}
-                        onTouchMove={draw}
-                        onTouchEnd={stopDrawing}
+                  )}
+              </div>
+           </div>
+
+           {/* Scrollable Inputs */}
+           <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-8 custom-scrollbar">
+              
+              {/* Provider */}
+              <div className="space-y-3">
+                 <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest pl-1">Medical Facility</h3>
+                 <div className="space-y-3">
+                    <input 
+                      value={hospitalName} onChange={e => setHospitalName(e.target.value)}
+                      placeholder="Enter Hospital or Clinic Name"
+                      className={smartInputClass}
                     />
-                </div>
-                <p className="text-[10px] text-slate-400">Sign in the box above using your mouse or finger.</p>
-            </div>
+                    <input 
+                      value={docName} onChange={e => setDocName(e.target.value)}
+                      placeholder="Doctor's Full Name"
+                      className={smartInputClass}
+                    />
+                 </div>
+              </div>
 
-          </div>
-
-          {/* RIGHT: Live Preview */}
-          <div className="w-full md:w-7/12 p-8 bg-slate-100 dark:bg-slate-900 overflow-y-auto flex flex-col items-center">
-             <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4 self-start">Live Preview</h3>
-             
-             {/* Paper Mockup - Modern Design */}
-             <div className="bg-white text-slate-800 p-8 shadow-2xl w-full max-w-[500px] min-h-[600px] flex flex-col font-sans relative transition-all duration-300">
-                
-                {/* Modern Header */}
-                <div className="flex justify-between items-start border-b-2 border-brand-navy pb-6 mb-6">
-                  <div>
-                      <div className="font-extrabold text-xl text-brand-navy uppercase tracking-tight">{hospitalName || 'HOSPITAL NAME'}</div>
-                      <div className="text-[10px] text-slate-400 font-medium uppercase tracking-widest mt-1">Official Prescription</div>
-                  </div>
-                  <div className="text-right">
-                      <div className="font-bold text-sm text-slate-800">Dr. {docName || '...'}</div>
-                      <div className="text-[10px] text-slate-500 uppercase tracking-wide">Attending Physician</div>
-                  </div>
-                </div>
-
-                {/* Patient Card */}
-                <div className="bg-slate-50 rounded-lg p-4 border border-slate-100 flex justify-between mb-8">
-                   <div className="space-y-1 text-xs">
-                     <div><span className="text-[10px] font-bold text-slate-400 uppercase w-12 inline-block">Name</span> <span className="font-semibold">{patientName}</span></div>
-                     <div><span className="text-[10px] font-bold text-slate-400 uppercase w-12 inline-block">Addr</span> {patientAddress}</div>
-                   </div>
-                   <div className="space-y-1 text-xs text-right">
-                     <div><span className="font-semibold">{new Date().toLocaleDateString()}</span> <span className="text-[10px] font-bold text-slate-400 uppercase w-12 inline-block">Date</span></div>
-                     <div><span className="font-semibold">{age || '__'}y / {gender}</span> <span className="text-[10px] font-bold text-slate-400 uppercase w-12 inline-block">Info</span></div>
-                   </div>
-                </div>
-
-                {/* Rx Area */}
-                <div className="flex-1 px-2">
-                    <div className="text-4xl font-bold font-serif text-brand-navy mb-2 leading-none">&#8478;</div>
-                    <div className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-700 pl-1">
-                      {prescriptionBody || 'List drugs here...'}
+              {/* Patient */}
+              <div className="space-y-3">
+                 <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest pl-1">Patient Details</h3>
+                 <div className="space-y-3">
+                    <input 
+                      value={patientName} onChange={e => setPatientName(e.target.value)}
+                      placeholder="Full Patient Name"
+                      className={smartInputClass}
+                    />
+                    <input 
+                        value={patientAddress} onChange={e => setPatientAddress(e.target.value)}
+                        placeholder="Address (Optional)"
+                        className={smartInputClass}
+                    />
+                    
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="relative">
+                            <input 
+                                type="date"
+                                value={rxDate} onChange={e => setRxDate(e.target.value)}
+                                className={smartInputClass}
+                            />
+                        </div>
+                        <div className="flex gap-2">
+                            <input 
+                                type="number" value={age} onChange={e => setAge(e.target.value)} placeholder="Age"
+                                className={`${smartInputClass} text-center`}
+                            />
+                            <input 
+                                type="number" value={weight} onChange={e => setWeight(e.target.value)} placeholder="kg"
+                                className={`${smartInputClass} text-center`}
+                            />
+                            <select 
+                                value={gender} onChange={e => setGender(e.target.value as Gender)}
+                                className={`${smartInputClass} px-1 text-center`}
+                            >
+                                <option value="Male">M</option>
+                                <option value="Female">F</option>
+                            </select>
+                        </div>
                     </div>
-                </div>
+                 </div>
+              </div>
 
-                {/* Modern Footer */}
-                <div className="mt-12 flex justify-between items-end border-t border-slate-100 pt-6">
-                   <div className="text-[9px] text-slate-300 font-medium">Generated by DrugWIZ</div>
-                   <div className="text-center">
-                      {signatureImg ? (
-                          <img src={signatureImg} alt="Signature" className="h-10 mx-auto mb-1" />
-                      ) : (
-                          <div className="h-10"></div>
-                      )}
-                      <div className="border-t-2 border-slate-300 w-32 mb-1"></div>
-                      <div className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Signature</div>
+              {/* Rx Body */}
+              <div className="space-y-3">
+                 <div className="flex justify-between items-end pl-1">
+                    <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Prescription</h3>
+                    {adviceContent && (
+                        <button onClick={copyAdvice} className="text-[10px] flex items-center gap-1 text-brand-navy hover:underline">
+                            <ArrowDownToLine size={10} /> Import AI Draft
+                        </button>
+                    )}
+                 </div>
+                 
+                 {/* Chips */}
+                 <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide -mx-1 px-1">
+                    {SIG_CODES.map(sig => (
+                        <button 
+                           key={sig.label}
+                           onClick={() => insertSigCode(sig.value)}
+                           className="whitespace-nowrap px-3 py-1 bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/50 hover:text-brand-navy text-slate-500 dark:text-slate-400 text-xs font-semibold rounded-lg transition-colors"
+                        >
+                           {sig.label}
+                        </button>
+                    ))}
+                 </div>
+
+                 <textarea 
+                    ref={rxInputRef}
+                    value={prescriptionBody}
+                    onChange={e => setPrescriptionBody(e.target.value)}
+                    placeholder="1. Amoxicillin 500mg PO TDS x 5/7..."
+                    className="w-full h-48 p-4 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900/50 dark:hover:bg-slate-800 border-0 rounded-xl text-sm leading-relaxed focus:ring-2 focus:ring-brand-navy/10 outline-none transition-all dark:text-white resize-none font-mono"
+                 />
+              </div>
+
+              {/* Signature */}
+              <div className="space-y-3">
+                 <div className="flex items-center justify-between pl-1">
+                    <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Doctor's Signature</h3>
+                    <div className="flex gap-2">
+                        <button 
+                            onClick={() => { setSigMode('draw'); setTimeout(initCanvas, 50); }}
+                            className={`text-[10px] font-bold ${sigMode === 'draw' ? 'text-brand-navy underline' : 'text-slate-400'}`}
+                        >
+                            Draw
+                        </button>
+                        <button 
+                            onClick={() => setSigMode('upload')}
+                            className={`text-[10px] font-bold ${sigMode === 'upload' ? 'text-brand-navy underline' : 'text-slate-400'}`}
+                        >
+                            Upload
+                        </button>
+                    </div>
+                 </div>
+                 
+                 {sigMode === 'draw' ? (
+                     <div className="rounded-xl bg-slate-50 dark:bg-slate-900/50 overflow-hidden relative border-0">
+                         <canvas 
+                             ref={canvasRef}
+                             width={1000} height={300}
+                             className="w-full h-24 cursor-crosshair touch-none"
+                             onMouseDown={startDrawing} onMouseMove={draw} onMouseUp={stopDrawing} onMouseLeave={stopDrawing}
+                             onTouchStart={startDrawing} onTouchMove={draw} onTouchEnd={stopDrawing}
+                         />
+                         <button onClick={clearSignature} className="absolute top-2 right-2 p-1.5 hover:bg-slate-200 rounded-md transition-colors text-slate-400" title="Clear">
+                            <Eraser size={14} />
+                         </button>
+                     </div>
+                 ) : (
+                     <div className="rounded-xl bg-slate-50 dark:bg-slate-900/50 h-24 flex items-center justify-center relative hover:bg-slate-100 transition-colors border-0">
+                         {signatureImg ? (
+                             <div className="relative w-full h-full flex items-center justify-center p-2">
+                                <img src={signatureImg} alt="Sig" className="max-h-full max-w-full object-contain mix-blend-multiply dark:mix-blend-normal dark:invert" />
+                                <button onClick={() => setSignatureImg('')} className="absolute top-1 right-1 p-1 bg-white/80 rounded-full shadow hover:text-red-500"><X size={14}/></button>
+                             </div>
+                         ) : (
+                             <>
+                                <div className="text-center pointer-events-none">
+                                    <Upload className="mx-auto text-slate-400 mb-1" size={20} />
+                                    <span className="text-[10px] text-slate-500 font-bold">Upload</span>
+                                </div>
+                                <input type="file" onChange={handleSigUpload} accept="image/*" className="absolute inset-0 opacity-0 cursor-pointer" />
+                             </>
+                         )}
+                     </div>
+                 )}
+              </div>
+
+           </div>
+           
+           {/* Footer Actions */}
+           <div className="p-4 bg-white dark:bg-slate-800 rounded-b-2xl">
+              <button 
+                onClick={handlePrint}
+                className="w-full py-3 bg-brand-navy dark:bg-blue-600 hover:bg-brand-hover dark:hover:bg-blue-700 text-white rounded-xl shadow-lg font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+              >
+                 <Printer size={18} /> Print Prescription
+              </button>
+           </div>
+        </div>
+
+        {/* --- RIGHT PANEL: PREVIEW --- */}
+        {/* Removed box shadows and background colors from the container to make it float */}
+        <div className="w-full md:w-7/12 flex flex-col h-full">
+           
+           {/* Toolbar */}
+           <div className="h-14 px-4 flex justify-between items-center bg-transparent">
+               <div className="flex items-center gap-2 text-xs font-bold text-slate-500">
+                  <LayoutTemplate size={14} /> Template:
+                  <div className="flex gap-2">
+                      {(['modern', 'classic', 'minimal'] as const).map(t => (
+                          <button
+                            key={t}
+                            onClick={() => setTemplate(t)}
+                            className={`px-3 py-1 rounded-md capitalize transition-all text-[10px] font-bold ${template === t ? 'bg-slate-200 dark:bg-slate-700 text-brand-navy dark:text-white' : 'text-slate-400 hover:text-slate-600'}`}
+                          >
+                            {t}
+                          </button>
+                      ))}
+                  </div>
+               </div>
+               <div className="text-[10px] text-slate-400 font-medium uppercase tracking-widest hidden sm:block">
+                  Live Preview
+               </div>
+           </div>
+
+           {/* Canvas Area */}
+           <div className="flex-1 overflow-y-auto p-4 md:p-8 flex justify-center custom-scrollbar">
+               {/* The Paper itself provides the structure now */}
+               <div className={`bg-white text-slate-900 w-full max-w-[21cm] min-h-[29.7cm] shadow-2xl transition-all duration-300 flex flex-col relative ${
+                   template === 'classic' ? 'font-serif' : 'font-sans'
+               }`} style={{ padding: '40px' }}>
+                   
+                   {/* DYNAMIC HEADER */}
+                   <div className={`mb-8 ${template === 'classic' ? 'text-center border-b-4 border-double border-black pb-4' : template === 'modern' ? 'flex justify-between items-end border-b-2 border-blue-600 pb-4' : 'mb-8'}`}>
+                       <div>
+                           <h1 className={`uppercase leading-tight ${template === 'classic' ? 'text-3xl font-bold tracking-widest' : template === 'modern' ? 'text-2xl font-black text-blue-900 tracking-tight' : 'text-xl font-bold text-slate-800'}`}>
+                               {hospitalName || 'Medical Facility'}
+                           </h1>
+                           <p className="text-[10px] font-bold tracking-widest text-slate-400 mt-1 uppercase">Official Prescription</p>
+                       </div>
+                       {(template === 'modern' || template === 'minimal') && (
+                           <div className="text-right">
+                               <div className="font-bold text-sm">Dr. {docName || '________________'}</div>
+                               <div className="text-[10px] uppercase text-slate-500 font-bold">Attending Physician</div>
+                           </div>
+                       )}
                    </div>
-                </div>
-             </div>
-          </div>
 
+                   {template === 'classic' && (
+                       <div className="text-right mb-8">
+                           <p className="font-bold italic">Dr. {docName || '________________'}</p>
+                       </div>
+                   )}
+
+                   {/* PATIENT DETAILS - Clean Layout (No Boxes) */}
+                   <div className={`mb-8 ${template === 'modern' ? 'grid grid-cols-3 gap-8 pb-6' : 'flex justify-between pb-6 border-b border-slate-100'}`}>
+                       <div className="col-span-2 space-y-4">
+                           <div>
+                               <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Patient Name</span>
+                               <span className="font-bold text-xl">{patientName || '__________________________'}</span>
+                           </div>
+                           <div>
+                               <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Address</span>
+                               <span className="text-sm">{patientAddress || '__________________________'}</span>
+                           </div>
+                       </div>
+                       <div className="text-right space-y-4">
+                            <div>
+                               <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Date</span>
+                               <span className="font-mono font-bold text-lg">{rxDate}</span>
+                           </div>
+                           <div>
+                               <span className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Patient Details</span>
+                               <span className="text-sm font-semibold">{age ? `${age}y` : '__'} / {gender.charAt(0)} / {weight ? `${weight}kg` : '__'}</span>
+                           </div>
+                       </div>
+                   </div>
+
+                   {/* RX BODY */}
+                   <div className="flex-1 px-2">
+                       <div className={`font-serif font-bold leading-none mb-6 ${template === 'modern' ? 'text-blue-600 text-5xl' : 'text-6xl italic'}`}>&#8478;</div>
+                       <div className="whitespace-pre-wrap text-base leading-relaxed pl-2 font-medium text-slate-800 min-h-[300px]">
+                           {prescriptionBody}
+                       </div>
+                   </div>
+
+                   {/* FOOTER */}
+                   <div className="mt-auto pt-8 border-t border-slate-200 flex justify-between items-end">
+                       <div className="text-[9px] text-slate-400 max-w-[200px]">
+                           <div className="mb-1">This document is valid only with a verified signature.</div>
+                           <div className="flex items-center gap-1.5 opacity-80">
+                               <div className="w-1.5 h-1.5 rounded-full bg-blue-600"></div>
+                               <span className="font-bold uppercase tracking-widest text-slate-500">POWERED BY DRUGWIZ AI</span>
+                           </div>
+                       </div>
+                       <div className="text-center min-w-[200px]">
+                           {signatureImg ? (
+                               <img src={signatureImg} alt="Sig" className="h-12 mx-auto mb-1 mix-blend-multiply" />
+                           ) : (
+                               <div className="h-12"></div>
+                           )}
+                           <div className="border-t border-slate-400 pt-1">
+                               <span className="text-[10px] font-bold uppercase text-slate-500">Doctor's Signature</span>
+                           </div>
+                       </div>
+                   </div>
+
+               </div>
+           </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex justify-end gap-3">
-           <button 
-             onClick={handleShareWhatsApp}
-             className="flex items-center gap-2 px-4 py-2 rounded-lg bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/40 border border-green-200 dark:border-green-800 font-bold text-sm transition-colors"
-           >
-             <Share2 size={16} /> 
-             <span className="hidden sm:inline">WhatsApp</span>
-           </button>
-           <button 
-             onClick={handleShareEmail}
-             className="flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 font-bold text-sm transition-colors"
-           >
-             <Mail size={16} /> 
-             <span className="hidden sm:inline">Email</span>
-           </button>
-           <button 
-             onClick={handlePrint}
-             className="flex items-center gap-2 px-6 py-2 rounded-lg bg-brand-navy dark:bg-blue-600 text-white hover:bg-brand-hover dark:hover:bg-blue-700 shadow-lg font-bold text-sm transition-colors"
-           >
-             <Printer size={16} />
-             Print / PDF
-           </button>
-        </div>
       </div>
     </div>
   );

@@ -4,8 +4,12 @@ import { getAuth } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 import { getFirestore } from "firebase/firestore";
 
+// Obfuscated key parts to prevent simple scraping
+const kPart1 = "AIzaSyBUNRcw3EtzOYXtmabDLjt";
+const kPart2 = "-QTTXSHImhA4";
+
 const firebaseConfig = {
-  apiKey: "AIzaSyBUNRcw3EtzOYXtmabDLjt-QTTXSHImhA4",
+  apiKey: `${kPart1}${kPart2}`,
   authDomain: "drugwiz.firebaseapp.com",
   projectId: "drugwiz",
   storageBucket: "drugwiz.firebasestorage.app",

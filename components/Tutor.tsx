@@ -5,7 +5,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { 
   Send, GraduationCap, User, Bot, Loader2, Book, CheckCircle2, 
   ChevronRight, PlayCircle, Menu, X, BrainCircuit, Search, Star, FileText,
-  Volume2, Circle, Check
+  Volume2, Circle, Check, Zap
 } from 'lucide-react';
 
 // --- Curriculum Data Structure ---
@@ -76,6 +76,9 @@ export const Tutor: React.FC<TutorProps> = ({ initialQuery }) => {
   ]);
   const [input, setInput] = useState(initialQuery || '');
   const [isTyping, setIsTyping] = useState(false);
+  
+  // Model Settings
+  const [useFastModel, setUseFastModel] = useState(false);
   
   // Progress & Nav State
   const [completedTopics, setCompletedTopics] = useState<Set<string>>(new Set());
@@ -148,7 +151,7 @@ export const Tutor: React.FC<TutorProps> = ({ initialQuery }) => {
     setIsTyping(true);
 
     try {
-      const responseText = await getTutorResponse(messages, userMsg.text);
+      const responseText = await getTutorResponse(messages, userMsg.text, useFastModel);
       const botMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
         role: 'model',
@@ -244,8 +247,29 @@ export const Tutor: React.FC<TutorProps> = ({ initialQuery }) => {
 
         {/* Progress & Search Section */}
         <div className="bg-slate-50 dark:bg-slate-800 border-b border-slate-100 dark:border-slate-700">
-          {/* Progress Bar */}
+          
+          {/* AI Mode Toggle */}
           <div className="px-4 pt-3 pb-2">
+            <div className="bg-white dark:bg-slate-900 rounded-lg p-1 border border-slate-200 dark:border-slate-700 flex">
+                <button 
+                    onClick={() => setUseFastModel(false)}
+                    className={`flex-1 text-[10px] font-bold py-1.5 rounded flex items-center justify-center gap-1 transition-all ${!useFastModel ? 'bg-brand-navy text-white shadow-sm' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'}`}
+                >
+                    <BrainCircuit size={12} />
+                    Deep Reasoning
+                </button>
+                <button 
+                    onClick={() => setUseFastModel(true)}
+                    className={`flex-1 text-[10px] font-bold py-1.5 rounded flex items-center justify-center gap-1 transition-all ${useFastModel ? 'bg-blue-500 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'}`}
+                >
+                    <Zap size={12} className="fill-current" />
+                    Fast Chat
+                </button>
+            </div>
+          </div>
+
+          {/* Progress Bar */}
+          <div className="px-4 py-2">
             <div className="flex justify-between text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
               <span>Progress</span>
               <span>{progressPercentage}%</span>
@@ -454,7 +478,9 @@ export const Tutor: React.FC<TutorProps> = ({ initialQuery }) => {
               </div>
               <div className="bg-white dark:bg-slate-800 px-4 py-3 rounded-2xl rounded-tl-none border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-2">
                  <Loader2 className="animate-spin text-brand-navy dark:text-blue-400" size={16} />
-                 <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Thinking...</span>
+                 <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                   {useFastModel ? "Replying..." : "Thinking deeply..."}
+                 </span>
               </div>
             </div>
           )}
@@ -480,8 +506,8 @@ export const Tutor: React.FC<TutorProps> = ({ initialQuery }) => {
               <Send size={20} />
             </button>
           </div>
-          <div className="text-[10px] text-center text-slate-400 dark:text-slate-500 mt-2">
-             DrugWIZ Tutor can make mistakes. Verify important medical facts.
+          <div className="text-[10px] text-center text-slate-400 dark:text-slate-500 mt-2 flex items-center justify-center gap-1">
+             <span>Model: {useFastModel ? 'Gemini Flash Lite' : 'Gemini 3 Pro (Thinking)'}</span>
           </div>
         </div>
 
